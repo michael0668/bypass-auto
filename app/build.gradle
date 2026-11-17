@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+def keystoreFile = System.getenv("KEYSTORE_FILE")
+def hasReleaseKey = keystoreFile != null && !keystoreFile.trim().isEmpty()
+
+android {
+    namespace 'com.michael.bypassauto'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.michael.bypassauto"
+        minSdk 29
+        targetSdk 34
+        versionCode 8
+        versionName "0.8"
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseKey) {
+                storeFile file(keystoreFile)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            // 未配置正式签名时退回 debug 签名，保证 CI 产物可直接安装
+            signingConfig hasReleaseKey ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "dev.rikka.shizuku:api:13.1.5"
+    implementation "dev.rikka.shizuku:provider:13.1.5"
+}
