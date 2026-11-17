@@ -90,18 +90,28 @@ public final class BypassController {
         public boolean ok;
         public String channel = "无";
         public Integer state;
+        public int current;
+        public String status = "";
     }
 
-    /** 控制顺序：root -> Shizuku -> 系统设置（若已授权）-> 磁贴 */
+    /**
+     * full 版控制顺序：root -> Shizuku -> 系统设置 -> 磁贴。
+     * shizuku 版只走 Shizuku：先点原生磁贴，再退回写设置。
+     */
     public static Apply apply(Context c, boolean on) {
         Apply r = new Apply();
         int want = on ? 1 : 0;
+
+        if ("shizuku".equals(BuildConfig.FLAVOR)) {
+            return applyShizukuOnly(c, on, want, r);
+        }
 
         Integer vRoot = writeState(on);
         if (vRoot != null && vRoot == want) {
             r.ok = true;
             r.channel = "root";
             r.state = vRoot;
+            fillHardware(r);
             return r;
         }
 
@@ -111,6 +121,7 @@ public final class BypassController {
                 r.ok = true;
                 r.channel = "Shizuku";
                 r.state = vSh;
+                fillHardware(r);
                 return r;
             }
         }
@@ -121,6 +132,7 @@ public final class BypassController {
                 r.ok = true;
                 r.channel = "系统设置";
                 r.state = v;
+                fillHardware(r);
                 return r;
             }
         }
@@ -130,11 +142,57 @@ public final class BypassController {
             r.ok = true;
             r.channel = "磁贴";
             r.state = vTile;
+            fillHardware(r);
             return r;
         }
 
         r.state = readStateCtx(c);
+        fillHardware(r);
         return r;
+    }
+
+    /** 仅 Shizuku：shell 身份先点原生磁贴，再退回直接写设置 */
+    private static Apply applyShizukuOnly(Context c, boolean on, int want, Apply r) {
+        if (!ShizukuHelper.granted()) {
+            r.state = readStateCtx(c);
+            r.channel = "Shizuku 未授权";
+            fillHardware(r);
+            return r;
+        }
+
+        Integer vTile = clickTileViaShizuku();
+        if (vTile != null && vTile == want) {
+            r.ok = true;
+            r.channel = "Shizuku 磁贴";
+            r.state = vTile;
+            fillHardware(r);
+            return r;
+        }
+
+        Integer vSet = writeStateViaShizuku(on);
+        if (vSet != null && vSet == want) {
+            r.ok = true;
+            r.channel = "Shizuku 设置";
+            r.state = vSet;
+            fillHardware(r);
+            return r;
+        }
+
+        r.state = readStateCtx(c);
+        fillHardware(r);
+        return r;
+    }
+
+    /** Shizuku 身份点一次原生磁贴 */
+    public static Integer clickTileViaShizuku() {
+        ShizukuHelper.sh("cmd statusbar click-tile " + TILE);
+        sleep(1200);
+        return readStateViaShizuku();
+    }
+
+    private static void fillHardware(Apply r) {
+        r.current = readCurrentNow();
+        r.status = readStatus();
     }
 
     /** ColorOS 充电保护开关，开启后会在上限处停充 */

@@ -336,7 +336,8 @@ public class MainActivity extends Activity {
 
     private void doSet(boolean on) {
         BypassController.Apply r = BypassController.apply(this, on);
-        say("结果 " + (r.ok ? "成功" : "未生效") + "，通道=" + r.channel + "，state=" + r.state);
+        say("结果 " + (r.ok ? "成功" : "未生效") + "，通道=" + r.channel
+                + "，state=" + r.state + "，电流=" + r.current + "mA，" + r.status);
     }
 
     /** 真实开一次旁路并对比电流，判断当前通道是否驱动硬件 */

@@ -138,7 +138,8 @@ public class MonitorService extends Service {
     private void setBypass(boolean on, String reason) {
         BypassController.Apply r = BypassController.apply(this, on);
         String text = (r.ok ? "已" : "未能") + (on ? "开启" : "关闭")
-                + "旁路（" + r.channel + "，" + reason + "）";
+                + "旁路（" + r.channel + "，" + reason + "，"
+                + r.current + "mA " + r.status + "）";
         notify(text);
     }
 

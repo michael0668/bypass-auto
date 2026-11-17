@@ -16,8 +16,8 @@ android {
         applicationId "com.michael.bypassauto"
         minSdk 29
         targetSdk 34
-        versionCode 8
-        versionName "0.8"
+        versionCode 9
+        versionName "0.9"
     }
 
     signingConfigs {
@@ -47,6 +47,24 @@ android {
             } else {
                 signingConfig signingConfigs.debug
             }
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    flavorDimensions "channel"
+    productFlavors {
+        full {
+            dimension "channel"
+            resValue "string", "app_name", "自动旁路"
+        }
+        shizuku {
+            dimension "channel"
+            applicationIdSuffix ".shizuku"
+            versionNameSuffix "-shizuku"
+            resValue "string", "app_name", "自动旁路Shizuku"
         }
     }
 
