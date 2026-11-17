@@ -156,3 +156,23 @@ task.setExcludeFromRecents(true);
 - 达到阈值开旁路，拔电自动关
 - 开机 / 应用更新后恢复服务
 - 阈值同步到系统 `bypass_charge_value`，控制中心磁贴显示一致
+
+## 构建与发布
+
+GitHub Actions 在打 tag 时构建并发布 APK 到 Release。
+
+```bash
+# 改 app/build.gradle 里的 versionCode / versionName
+git tag -a v0.9 -m "v0.9"
+git push origin v0.9
+```
+
+也可以在 Actions 页面手动触发 `build`（只产出 artifact，不发 release）。
+
+### 签名
+
+仓库内的 `keystore/release.jks` 是固定签名（口令 `bypass2026`，别名 `bypass`），
+所有版本用它签名，保证覆盖安装不冲突。**密钥是公开的，只适合个人分发，不要用于上架。**
+
+想换成自己的签名，在仓库 Secrets 里配置 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、
+`KEY_ALIAS`、`KEY_PASSWORD`，工作流会优先使用它。

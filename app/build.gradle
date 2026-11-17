@@ -2,8 +2,11 @@ plugins {
     id 'com.android.application'
 }
 
-def keystoreFile = System.getenv("KEYSTORE_FILE")
-def hasReleaseKey = keystoreFile != null && !keystoreFile.trim().isEmpty()
+// 签名优先级：CI secrets > 仓库内固定密钥 > debug 签名
+def envKeystore = System.getenv("KEYSTORE_FILE")
+def hasEnvKey = envKeystore != null && !envKeystore.trim().isEmpty()
+def bundledKeystore = file("${rootDir}/keystore/release.jks")
+def useBundled = !hasEnvKey && bundledKeystore.exists()
 
 android {
     namespace 'com.michael.bypassauto'
@@ -19,11 +22,16 @@ android {
 
     signingConfigs {
         release {
-            if (hasReleaseKey) {
-                storeFile file(keystoreFile)
+            if (hasEnvKey) {
+                storeFile file(envKeystore)
                 storePassword System.getenv("KEYSTORE_PASSWORD")
                 keyAlias System.getenv("KEY_ALIAS")
                 keyPassword System.getenv("KEY_PASSWORD")
+            } else if (useBundled) {
+                storeFile bundledKeystore
+                storePassword "bypass2026"
+                keyAlias "bypass"
+                keyPassword "bypass2026"
             }
         }
     }
@@ -34,8 +42,11 @@ android {
         }
         release {
             minifyEnabled false
-            // 未配置正式签名时退回 debug 签名，保证 CI 产物可直接安装
-            signingConfig hasReleaseKey ? signingConfigs.release : signingConfigs.debug
+            if (hasEnvKey || useBundled) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
         }
     }
 
