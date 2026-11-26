@@ -157,6 +157,46 @@ task.setExcludeFromRecents(true);
 - 开机 / 应用更新后恢复服务
 - 阈值同步到系统 `bypass_charge_value`，控制中心磁贴显示一致
 
+## v0.10 联想 Y700 二代（TB320FC / ZUXOS 1.1）
+
+联想机型没有 ColorOS 的 `bypass_charge_state` 键，旁路由 vendor binder 服务
+`zuibattery` 实现，对应 AIDL `android.hardware.battery.IZuiBatteryManager`。
+
+### 探测结论
+
+| 项目 | 结果 |
+| --- | --- |
+| 服务 | `dumpsys zuibattery` 可读，含 `Battery bypass status` |
+| 读取 | `service call zuibattery 21`，返回 boolean |
+| 写入 | `service call zuibattery 20 i32 0/1` |
+| 权限 | `com.lenovo.permission.ZUI_BATTERY_CONTROL`，protectionLevel 为 signature\|privileged，普通应用申请不到 |
+| sysfs | `/sys/class/qcom-battery/` 对应用不可见，shell 也读不到；ZUI 自己写的是 `batt_charge_bypass_en`（本机内核未暴露） |
+| Settings | `intelligent_bypass_charging_value` 是游戏助手里「智能旁路」的总开关（1/0），按温度自动开关，不是按电量 |
+
+因此联想机型必须借助 shell 身份调用服务：**Shizuku（或兼容实现，如 Stellar）
+授权，或者 root**。应用优先级为 Shizuku → root。
+
+### 与 ColorOS 的差异
+
+- 状态读取、写入都换成 `service call zuibattery`
+- 电流改用 `BatteryManager.BATTERY_PROPERTY_CURRENT_NOW`，不再读 sysfs
+- 不写系统阈值，开关阈值只存在应用内
+- 拔电后 ZUI 会把旁路复位为关，重新插电且电量达到阈值时由本应用重新开启
+
+### 前提与限制
+
+1. 安装 Shizuku（或 Stellar），以 ADB/无线调试或 root 启动服务，并在管理器里授权本应用
+2. 未 root 时服务随重启失效，重启后要先重新启动 Shizuku/Stellar，自动化才会恢复
+3. ZUI 的「应用分身」会给本应用建一份副用户实例，副用户里的服务会直接退出，
+   不会重复控制；建议在设置里删除这个分身，否则点桌面图标会先弹出「请选择」实例
+4. ZUI 游戏助手自带的「智能旁路充电」按温度触发，与本应用的按电量触发互不影响
+
+### 验证
+
+- 手机在 100% 插电时执行 `service call zuibattery 20 i32 1`，
+  `dumpsys zuibattery` 的 `Battery bypass status` 变 true，电流从数百 mA 降到约 90 mA
+- 电量低于阈值时通知栏显示「充电中 N%（阈值 M%）」，不会开启旁路
+
 ## 构建与发布
 
 GitHub Actions 在打 tag 时构建并发布 APK 到 Release。
