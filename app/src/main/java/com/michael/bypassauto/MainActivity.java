@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -45,6 +46,9 @@ public class MainActivity extends Activity {
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private boolean ticking;
     private boolean binding;
+    private volatile int zuiState = -1;
+    private volatile long zuiStateAt;
+    private volatile boolean zuiPolling;
 
     private final Shizuku.OnRequestPermissionResultListener shizukuListener =
             (code, grant) -> {
@@ -84,6 +88,10 @@ public class MainActivity extends Activity {
             ui.post(tick);
         }
         syncSwitch();
+        // 放在可见之后再拉起前台服务，避免部分系统在 onCreate 阶段拦住 FGS
+        if (Prefs.enabled(this)) {
+            MonitorService.start(this);
+        }
     }
 
     @Override
@@ -192,6 +200,9 @@ public class MainActivity extends Activity {
             if (checked) MonitorService.start(this);
             else MonitorService.stop(this);
             append("自动：" + (checked ? "开启" : "关闭"));
+            if (checked && BypassController.isLenovo() && !ShizukuHelper.granted()) {
+                append("联想机型需要 Shizuku（或 root）才能控制旁路，请安装 Shizuku 并授权");
+            }
         });
 
         hideSwitch.setOnCheckedChangeListener((v, checked) -> {
@@ -219,7 +230,7 @@ public class MainActivity extends Activity {
                 Prefs.setThreshold(MainActivity.this, v);
                 BypassController.syncNativeThreshold(v);
                 append("阈值已设为 " + v + "%");
-                if (v >= 100) {
+                if (v >= 100 && !BypassController.isLenovo()) {
                     int on = BypassController.readChargeProtection(MainActivity.this);
                     int cap = BypassController.readProtectionLevel(MainActivity.this);
                     if (on == 1) {
@@ -297,10 +308,18 @@ public class MainActivity extends Activity {
         Intent bi = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         int level = bi == null ? -1 : bi.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int plugged = bi == null ? 0 : bi.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
-        int state = fastState();
-        int cur = BypassController.readCurrentNow();
+        boolean zui = BypassController.isLenovo();
+        int state;
+        if (zui) {
+            pollZuiState();
+            state = zuiState;
+        } else {
+            state = fastState();
+        }
+        int cur = BypassController.readCurrentNow(this) / 1000;
         String text = String.format(Locale.CHINA,
-                "插电     %s\n电量     %s%%\n旁路     state=%s\n电流     %s mA\n阈值     %d%%\nShizuku  %s\n服务     %s",
+                "设备     %s\n插电     %s\n电量     %s%%\n旁路     state=%s\n电流     %s mA\n阈值     %d%%\nShizuku  %s\n服务     %s",
+                zui ? "联想 ZUI（zuibattery）" : "ColorOS（Settings）",
                 plugged != 0 ? "是" : "否",
                 level < 0 ? "-" : String.valueOf(level),
                 state < 0 ? "-" : String.valueOf(state),
@@ -309,6 +328,21 @@ public class MainActivity extends Activity {
                 ShizukuHelper.status(),
                 Prefs.enabled(this) ? "运行中" : "已关闭");
         status.setText(text);
+    }
+
+    /** ZUI 读一次状态要起 shell 进程，界面每秒刷新，这里做 5 秒节流 */
+    private void pollZuiState() {
+        long now = SystemClock.elapsedRealtime();
+        if (zuiPolling || now - zuiStateAt < 5000) return;
+        zuiPolling = true;
+        pool.execute(() -> {
+            try {
+                zuiState = BypassController.state(MainActivity.this);
+            } finally {
+                zuiStateAt = SystemClock.elapsedRealtime();
+                zuiPolling = false;
+            }
+        });
     }
 
     private int fastState() {
@@ -337,21 +371,31 @@ public class MainActivity extends Activity {
     private void doSet(boolean on) {
         BypassController.Apply r = BypassController.apply(this, on);
         say("结果 " + (r.ok ? "成功" : "未生效") + "，通道=" + r.channel
-                + "，state=" + r.state + "，电流=" + r.current + "mA，" + r.status);
+                + "，state=" + r.state + "，电流=" + (r.current / 1000) + "mA，" + r.status
+                + (r.ok || r.err.isEmpty() ? "" : "，" + r.err));
     }
 
     /** 真实开一次旁路并对比电流，判断当前通道是否驱动硬件 */
     private void selfTest() {
         StringBuilder sb = new StringBuilder();
-        int c0 = BypassController.readCurrentNow();
-        sb.append("初始     state=").append(BypassController.readStateCtx(this))
+        int c0 = BypassController.readCurrentNow(this) / 1000;
+        sb.append("初始     state=").append(BypassController.state(this))
                 .append("  current=").append(c0).append("mA\n");
-        sb.append("写权限   ").append(BypassController.canWriteSettings(this) ? "已授予" : "未授予，只能走 root")
-                .append("\n");
+        if (BypassController.isLenovo()) {
+            sb.append("通道     ").append(ShizukuHelper.granted()
+                    ? "Shizuku → zuibattery" : "无（需要 Shizuku 或 root）").append("\n");
+            BypassController.Result dr = ShizukuHelper.sh("id; which service; service call zuibattery 21");
+            sb.append("诊断     code=").append(dr.code)
+                    .append(" out=").append(dr.out.trim().replace("\n", " | "))
+                    .append(" err=").append(dr.err.trim()).append("\n");
+        } else {
+            sb.append("写权限   ").append(BypassController.canWriteSettings(this) ? "已授予" : "未授予，只能走 root")
+                    .append("\n");
+        }
 
         BypassController.Apply r = BypassController.apply(this, true);
         BypassController.sleep(2500);
-        int c1 = BypassController.readCurrentNow();
+        int c1 = BypassController.readCurrentNow(this) / 1000;
         sb.append("开启     ok=").append(r.ok).append(" channel=").append(r.channel)
                 .append(" state=").append(r.state).append(" current=").append(c1).append("mA\n");
 

@@ -59,21 +59,42 @@ public final class ShizukuHelper {
         Process p = null;
         try {
             p = spawn(new String[]{"sh", "-c", cmd});
+            try {
+                p.getOutputStream().close();
+            } catch (Throwable ignored) {
+            }
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             ByteArrayOutputStream e = new ByteArrayOutputStream();
             Thread t1 = pump(p.getInputStream(), o);
             Thread t2 = pump(p.getErrorStream(), e);
-            boolean done = p.waitFor(20, TimeUnit.SECONDS);
-            if (!done) {
-                p.destroyForcibly();
-                r.code = -9;
-            } else {
-                r.code = p.exitValue();
+            boolean done = false;
+            String waitErr = "";
+            try {
+                done = p.waitFor(10, TimeUnit.SECONDS);
+            } catch (IllegalArgumentException iae) {
+                // 某些 Shizuku 兼容实现（如 Stellar）不返回退出回调，只能靠输出判断
+                waitErr = iae.toString();
             }
-            t1.join(1500);
-            t2.join(1500);
+            t1.join(3000);
+            t2.join(3000);
             r.out = new String(o.toByteArray(), "UTF-8");
             r.err = new String(e.toByteArray(), "UTF-8");
+            if (done) {
+                try {
+                    r.code = p.exitValue();
+                } catch (IllegalThreadStateException ite) {
+                    r.code = -9;
+                }
+            } else {
+                r.code = r.out.isEmpty() ? -9 : 0;
+                if (!waitErr.isEmpty()) {
+                    r.err = (r.err + " " + waitErr).trim();
+                }
+                try {
+                    p.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
         } catch (Throwable t) {
             r.code = -1;
             r.err = t.toString();

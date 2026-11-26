@@ -49,13 +49,21 @@ public class MonitorService extends Service {
         pool = Executors.newSingleThreadExecutor();
         createChannel();
         startForeground(NOTI_ID, buildNotification(lastText));
+        // ZUI 的应用分身会在副用户里再跑一份同样的服务，只允许主用户控制硬件
+        if (android.os.Process.myUid() / 100000 != 0) {
+            stopSelf();
+            return;
+        }
         receiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
                 handle(intent);
             }
         };
-        registerReceiver(receiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        Intent sticky = registerReceiver(receiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        if (sticky != null) {
+            handle(sticky);
+        }
     }
 
     @Override
@@ -108,7 +116,7 @@ public class MonitorService extends Service {
 
     private void evaluate(boolean charging, int level) {
         int threshold = Prefs.threshold(this);
-        int state = BypassController.readStateCtx(this);
+        int state = BypassController.state(this);
 
         if (!charging) {
             if (state == 1) {
@@ -139,7 +147,10 @@ public class MonitorService extends Service {
         BypassController.Apply r = BypassController.apply(this, on);
         String text = (r.ok ? "已" : "未能") + (on ? "开启" : "关闭")
                 + "旁路（" + r.channel + "，" + reason + "，"
-                + r.current + "mA " + r.status + "）";
+                + (r.current / 1000) + "mA " + r.status + "）";
+        if (!r.ok && !r.err.isEmpty()) {
+            text += " " + r.err;
+        }
         notify(text);
     }
 
