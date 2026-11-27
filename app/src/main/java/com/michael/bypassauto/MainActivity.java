@@ -369,6 +369,8 @@ public class MainActivity extends Activity {
     }
 
     private void doSet(boolean on) {
+        // 手动关旁路时静默 10 分钟，别让兜底巡检立刻纠回来
+        Prefs.setPauseUntil(this, on ? 0L : System.currentTimeMillis() + 10 * 60_000L);
         BypassController.Apply r = BypassController.apply(this, on);
         say("结果 " + (r.ok ? "成功" : "未生效") + "，通道=" + r.channel
                 + "，state=" + r.state + "，电流=" + (r.current / 1000) + "mA，" + r.status
